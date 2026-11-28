@@ -86,9 +86,20 @@ class NeuralMCTSAgent:
         legal = state.get_legal_actions()
         if not legal:
             raise ValueError('No legal actions are available')
-        if len(legal) == 1:
-            return legal[0]
         root_player = state.get_current_player()
+        # Never miss a legal one-move win, even if the network prior is low.
+        for action in legal:
+            if state.next(action, check_legal=False).winner() == root_player:
+                self.last_root_value = 1.0
+                self.last_policy = [{'action': action, 'prior': 1.0}]
+                self.last_analysis = [{'action': action, 'visits': 0, 'q': 1.0, 'prior': 1.0}]
+                return action
+        if len(legal) == 1:
+            action = legal[0]
+            self.last_root_value = 0.0
+            self.last_policy = [{'action': action, 'prior': 1.0}]
+            self.last_analysis = [{'action': action, 'visits': 0, 'q': 0.0, 'prior': 1.0}]
+            return action
         root = NeuralNode(state.copy())
         self.last_root_value = self._expand(root, root_player)
         self.last_policy = [{'action': action, 'prior': prior} for action, prior in root.policy]
