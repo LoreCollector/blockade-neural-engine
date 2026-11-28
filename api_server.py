@@ -63,7 +63,11 @@ class Handler(BaseHTTPRequestHandler):
                 a=row['action']
                 policy.append({'action':action_json(a,state),'description':describe(a,state),'prior':float(row['prior'])})
             if self.path=='/move':
-                q=next((float(row['q']) for row in ranked if row['action']==selected_action),0.0)
+                selected_row=next((row for row in ranked if row['action']==selected_action),None)
+                q=float(selected_row['q']) if selected_row else 0.0
+                if selected_row is None:
+                    selected_prior=next((float(row['prior']) for row in agent.last_policy if row['action']==selected_action),0.0)
+                    moves.insert(0,{'action':action_json(selected_action,state),'description':describe(selected_action,state),'q':q,'visits':0,'prior':selected_prior})
                 return self.send_json(200,{'action':action_json(selected_action,state),'description':describe(selected_action,state),'q':q,'blue_value':blue_value,'simulations':simulations,'moves':moves,'policy':policy,'engine':'Neural MCTS'})
             return self.send_json(200,{'engine':'Neural MCTS','moves':moves,'policy':policy,'blue_value':blue_value,'simulations':simulations})
         except Exception as e: return self.send_json(500,{'error':str(e)})
