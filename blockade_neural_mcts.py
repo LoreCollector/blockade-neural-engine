@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import math
 import random
+from collections import deque
 from typing import Optional, Callable
 
 from blockade_game import State, Action, PawnAction, PAWN_DIRECTIONS
@@ -30,6 +31,27 @@ class NeuralNode:
     visits: int = 0
     edges: list[NeuralEdge] = field(default_factory=list)
     policy: list[tuple[Action, float]] = field(default_factory=list)
+
+
+def _shortest_goal_distance(state: State, player: int) -> int:
+    """Shortest orthogonal path to a player's goal, respecting placed walls."""
+    start = state.player1pos if player == 1 else state.player2pos
+    goal_row = state.height - 1 if player == 1 else 0
+    queue = deque([(start[0], start[1], 0)])
+    seen = {start}
+    while queue:
+        x, y, distance = queue.popleft()
+        if y == goal_row:
+            return distance
+        for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            nx, ny = x + dx, y + dy
+            if not state._in_bounds(nx, ny) or state._is_edge_blocked(x, y, dx, dy):
+                continue
+            point = (nx, ny)
+            if point not in seen:
+                seen.add(point)
+                queue.append((nx, ny, distance + 1))
+    return state.width * state.height * 10
 
 
 class NeuralMCTSAgent:
@@ -156,7 +178,42 @@ class NeuralMCTSAgent:
                 for action, _prior in root.policy:
                     if action in safe_set:
                         return action
-        return ranked[0].action
+        # Re-rank every legal root action using actual path distances. The
+        # pretrained network is Quoridor-derived and can undervalue walls, so
+        # do not let its top-child pruning hide strategically useful defense.
+        own_before = _shortest_goal_distance(state, root_player)
+        opp_before = _shortest_goal_distance(state, opponent)
+        edge_by_action = {edge.action: edge for edge in root.edges}
+        strategic_rows = []
+        for action in legal:
+            after = state.next(action, check_legal=False)
+            own_after = _shortest_goal_distance(after, root_player)
+            opp_after = _shortest_goal_distance(after, opponent)
+            path_delta = (opp_after - own_after) - (opp_before - own_before)
+            edge = edge_by_action.get(action)
+            q = edge.q if edge is not None else 0.0
+            visits = edge.visits if edge is not None else 0
+            prior = edge.prior if edge is not None else next(
+                (p for candidate, p in root.policy if candidate == action), 0.0
+            )
+            # In an opponent-favored race, give extra weight to walls that
+            # increase the opponent's shortest route without harming ours.
+            defense_bonus = 0.35 if (
+                isinstance(action, WallAction)
+                and opp_before <= own_before
+                and opp_after > opp_before
+            ) else 0.0
+            strategic_rows.append({
+                'action': action, 'visits': visits, 'q': q, 'prior': prior,
+                'path_delta': path_delta, 'defense_bonus': defense_bonus,
+                'strategic_score': path_delta + defense_bonus
+            })
+        strategic_rows.sort(
+            key=lambda row: (row['strategic_score'], row['q'], row['visits'], row['prior']),
+            reverse=True
+        )
+        self.last_analysis = strategic_rows
+        return strategic_rows[0]['action']
 
     def analyze(self, state: State) -> list[dict]:
         self.choose_action(state)
