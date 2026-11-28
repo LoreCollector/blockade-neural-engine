@@ -29,6 +29,7 @@ class NeuralNode:
     expanded: bool = False
     visits: int = 0
     edges: list[NeuralEdge] = field(default_factory=list)
+    policy: list[tuple[Action, float]] = field(default_factory=list)
 
 
 class NeuralMCTSAgent:
@@ -47,6 +48,7 @@ class NeuralMCTSAgent:
         self.rng = random.Random(seed)
         self.last_analysis: list[dict] = []
         self.last_root_value: float = 0.0
+        self.last_policy: list[dict] = []
 
     @classmethod
     def from_checkpoint(cls, checkpoint, device=None, **kwargs):
@@ -62,8 +64,9 @@ class NeuralMCTSAgent:
             node.expanded = True
             return 0.0
         priors, value = self.evaluator(state, legal)
-        ranked = sorted(zip(priors, legal), key=lambda item: float(item[0]), reverse=True)
-        ranked = ranked[:self.max_children]
+        ranked_all = sorted(zip(priors, legal), key=lambda item: float(item[0]), reverse=True)
+        node.policy = [(action, max(0.0, float(prior))) for prior, action in ranked_all]
+        ranked = ranked_all[:self.max_children]
         total = sum(max(0.0, float(p)) for p, _ in ranked)
         if total <= 0 or not math.isfinite(total):
             ranked = [(1.0 / len(ranked), a) for _, a in ranked]
@@ -88,6 +91,7 @@ class NeuralMCTSAgent:
         root_player = state.get_current_player()
         root = NeuralNode(state.copy())
         self.last_root_value = self._expand(root, root_player)
+        self.last_policy = [{'action': action, 'prior': prior} for action, prior in root.policy]
         for _ in range(self.simulations):
             node = root
             path: list[tuple[NeuralNode, NeuralEdge]] = []
@@ -114,6 +118,32 @@ class NeuralMCTSAgent:
             {'action': e.action, 'visits': e.visits, 'q': e.q, 'prior': e.prior}
             for e in ranked
         ]
+
+        # Tactical safety override: if the opponent is one unobstructed pawn
+        # step from the goal, avoid moves that leave that immediate win available.
+        opponent = 3 - root_player
+        opponent_pos = state.player2pos if root_player == 1 else state.player1pos
+        opponent_goal_distance = opponent_pos[1] if opponent == 2 else state.height - 1 - opponent_pos[1]
+        if opponent_goal_distance == 1:
+            safe_actions = []
+            for action in legal:
+                after = state.next(action, check_legal=False)
+                if after.winner() == root_player:
+                    return action
+                opponent_can_win = any(
+                    after.next(reply, check_legal=False).winner() == opponent
+                    for reply in after.get_legal_actions()
+                )
+                if not opponent_can_win:
+                    safe_actions.append(action)
+            if safe_actions:
+                safe_set = set(safe_actions)
+                for edge in ranked:
+                    if edge.action in safe_set:
+                        return edge.action
+                for action, _prior in root.policy:
+                    if action in safe_set:
+                        return action
         return ranked[0].action
 
     def analyze(self, state: State) -> list[dict]:
