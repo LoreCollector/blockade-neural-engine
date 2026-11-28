@@ -5,7 +5,7 @@ import math
 import random
 from typing import Optional, Callable
 
-from blockade_game import State, Action
+from blockade_game import State, Action, PawnAction, PAWN_DIRECTIONS
 from blockade_network import BlockadeNNEvaluator, make_blockade_evaluator
 from blockade_mcts import evaluate
 
@@ -142,8 +142,9 @@ class NeuralMCTSAgent:
                 if after.winner() == root_player:
                     return action
                 opponent_can_win = any(
-                    after.next(reply, check_legal=False).winner() == opponent
-                    for reply in after.get_legal_actions()
+                    after.is_pawn_move_legal(reply)
+                    and after.next(reply, check_legal=False).winner() == opponent
+                    for reply in (PawnAction(direction) for direction in PAWN_DIRECTIONS)
                 )
                 if not opponent_can_win:
                     safe_actions.append(action)
