@@ -57,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
             moves=[]
             for row in ranked[:5]:
                 a=row['action']; q=float(row['q'])
-                moves.append({'action':action_json(a,state),'description':describe(a,state),'q':q,'visits':int(row['visits']),'prior':float(row['prior'])})
+                moves.append({'action':action_json(a,state),'description':describe(a,state),'q':q,'visits':int(row['visits']),'prior':float(row['prior']),'path_delta':int(row.get('path_delta',0)),'defense_bonus':float(row.get('defense_bonus',0.0))})
             policy=[]
             for row in agent.last_policy[:20]:
                 a=row['action']
@@ -67,7 +67,7 @@ class Handler(BaseHTTPRequestHandler):
                 q=float(selected_row['q']) if selected_row else 0.0
                 if selected_row is None:
                     selected_prior=next((float(row['prior']) for row in agent.last_policy if row['action']==selected_action),0.0)
-                    moves.insert(0,{'action':action_json(selected_action,state),'description':describe(selected_action,state),'q':q,'visits':0,'prior':selected_prior})
+                    moves.insert(0,{'action':action_json(selected_action,state),'description':describe(selected_action,state),'q':q,'visits':0,'prior':selected_prior,'path_delta':0,'defense_bonus':0.0})
                 return self.send_json(200,{'action':action_json(selected_action,state),'description':describe(selected_action,state),'q':q,'blue_value':blue_value,'simulations':simulations,'moves':moves,'policy':policy,'engine':'Neural MCTS'})
             return self.send_json(200,{'engine':'Neural MCTS','moves':moves,'policy':policy,'blue_value':blue_value,'simulations':simulations})
         except Exception as e: return self.send_json(500,{'error':str(e)})
