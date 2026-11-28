@@ -46,16 +46,19 @@ class Handler(BaseHTTPRequestHandler):
             agent=NeuralMCTSAgent(EVALUATOR,simulations=SIMULATIONS,max_children=MAX_CHILDREN)
             legal=state.get_legal_actions()
             if not legal: return self.send_json(400,{'error':'No legal actions'})
-            # Network value is side-to-move perspective; convert to Blue perspective.
-            _,v=EVALUATOR(state,legal); blue_value=float(v) if state.is_player1_turn() else -float(v)
+            # One MCTS search supplies both the selected move and its analysis.
             agent.choose_action(state); ranked=agent.last_analysis
+            # Root value is already available from that search; avoid a second
+            # neural-network inference just to calculate the evaluation bar.
+            root_value=agent.last_root_value
+            blue_value=float(root_value) if state.is_player1_turn() else -float(root_value)
             moves=[]
             for row in ranked[:5]:
                 a=row['action']; q=float(row['q'])
                 moves.append({'action':action_json(a,state),'description':describe(a,state),'q':q,'visits':int(row['visits']),'prior':float(row['prior'])})
             if self.path=='/move':
                 a=ranked[0]['action'];q=float(ranked[0]['q'])
-                return self.send_json(200,{'action':action_json(a,state),'description':describe(a,state),'q':q,'blue_value':blue_value,'simulations':SIMULATIONS})
+                return self.send_json(200,{'action':action_json(a,state),'description':describe(a,state),'q':q,'blue_value':blue_value,'simulations':SIMULATIONS,'moves':moves,'engine':'Neural MCTS'})
             return self.send_json(200,{'engine':'Neural MCTS','moves':moves,'blue_value':blue_value,'simulations':SIMULATIONS})
         except Exception as e: return self.send_json(500,{'error':str(e)})
     def log_message(self,*args): pass
