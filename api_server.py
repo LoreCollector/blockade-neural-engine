@@ -43,11 +43,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             n=int(self.headers.get('Content-Length','0')); payload=json.loads(self.rfile.read(n)); state=from_payload(payload['state'])
-            agent=NeuralMCTSAgent(EVALUATOR,simulations=SIMULATIONS,max_children=MAX_CHILDREN)
+            requested_simulations=int(payload.get('simulations',SIMULATIONS))
+            simulations=max(1,min(256,requested_simulations))
+            agent=NeuralMCTSAgent(EVALUATOR,simulations=simulations,max_children=MAX_CHILDREN)
             legal=state.get_legal_actions()
             if not legal: return self.send_json(400,{'error':'No legal actions'})
             # One MCTS search supplies both the selected move and its analysis.
-            agent.choose_action(state); ranked=agent.last_analysis
+            selected_action=agent.choose_action(state); ranked=agent.last_analysis
             # Root value is already available from that search; avoid a second
             # neural-network inference just to calculate the evaluation bar.
             root_value=agent.last_root_value
@@ -56,10 +58,14 @@ class Handler(BaseHTTPRequestHandler):
             for row in ranked[:5]:
                 a=row['action']; q=float(row['q'])
                 moves.append({'action':action_json(a,state),'description':describe(a,state),'q':q,'visits':int(row['visits']),'prior':float(row['prior'])})
+            policy=[]
+            for row in agent.last_policy[:20]:
+                a=row['action']
+                policy.append({'action':action_json(a,state),'description':describe(a,state),'prior':float(row['prior'])})
             if self.path=='/move':
-                a=ranked[0]['action'];q=float(ranked[0]['q'])
-                return self.send_json(200,{'action':action_json(a,state),'description':describe(a,state),'q':q,'blue_value':blue_value,'simulations':SIMULATIONS,'moves':moves,'engine':'Neural MCTS'})
-            return self.send_json(200,{'engine':'Neural MCTS','moves':moves,'blue_value':blue_value,'simulations':SIMULATIONS})
+                q=next((float(row['q']) for row in ranked if row['action']==selected_action),0.0)
+                return self.send_json(200,{'action':action_json(selected_action,state),'description':describe(selected_action,state),'q':q,'blue_value':blue_value,'simulations':simulations,'moves':moves,'policy':policy,'engine':'Neural MCTS'})
+            return self.send_json(200,{'engine':'Neural MCTS','moves':moves,'policy':policy,'blue_value':blue_value,'simulations':simulations})
         except Exception as e: return self.send_json(500,{'error':str(e)})
     def log_message(self,*args): pass
 
