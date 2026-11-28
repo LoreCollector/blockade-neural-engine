@@ -46,6 +46,7 @@ class NeuralMCTSAgent:
         self.max_children = max(2, int(max_children))
         self.rng = random.Random(seed)
         self.last_analysis: list[dict] = []
+        self.last_root_value: float = 0.0
 
     @classmethod
     def from_checkpoint(cls, checkpoint, device=None, **kwargs):
@@ -86,7 +87,7 @@ class NeuralMCTSAgent:
             return legal[0]
         root_player = state.get_current_player()
         root = NeuralNode(state.copy())
-        self._expand(root, root_player)
+        self.last_root_value = self._expand(root, root_player)
         for _ in range(self.simulations):
             node = root
             path: list[tuple[NeuralNode, NeuralEdge]] = []
