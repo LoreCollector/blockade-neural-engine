@@ -171,13 +171,9 @@ class NeuralMCTSAgent:
                 if not opponent_can_win:
                     safe_actions.append(action)
             if safe_actions:
-                safe_set = set(safe_actions)
-                for edge in ranked:
-                    if edge.action in safe_set:
-                        return edge.action
-                for action, _prior in root.policy:
-                    if action in safe_set:
-                        return action
+                # Keep the forced-loss filter, then let path-aware ranking
+                # choose the best defense among all moves that survive it.
+                legal = safe_actions
         # Re-rank every legal root action using actual path distances. The
         # pretrained network is Quoridor-derived and can undervalue walls, so
         # do not let its top-child pruning hide strategically useful defense.
